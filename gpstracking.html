@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>RockBLOCK Mk2 — Monitoring Dashboard</title>
+
+  <!-- Font -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- html2pdf for PDF export -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+  <style>
+    :root{
+      --bg: #eef6fb;
+      --card: #ffffff;
+      --muted: #6b7280;
+      --accent: #0b63a1;
+      --success: #16a34a;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    * { box-sizing: border-box; }
+    html,body { height: 100%; margin:0; background: linear-gradient(180deg,#f3fbff 0%,var(--bg) 100%); color: #0f172a; }
+
+    /* Login page */
+    .login-page { display:flex; height:100vh; }
+    .login-left { flex:1; background: linear-gradient(135deg,#0b63a1,#2b9bd6); color:white; display:flex; align-items:center; justify-content:center; padding:40px; }
+    .login-left .content { max-width:480px; }
+    .login-left h1 { font-size:44px; margin-bottom:8px; }
+    .login-left p { color: rgba(255,255,255,0.9); margin-bottom:18px; }
+
+    .login-right { flex:1; display:flex; align-items:center; justify-content:center; padding:40px; }
+    .login-card { background:var(--card); padding:40px; border-radius:14px; width:100%; max-width:420px; box-shadow:0 20px 50px rgba(11,99,161,0.12); }
+    .login-card h2 { margin-bottom:6px; }
+    .form-group { margin-bottom:14px; }
+    input[type="text"], input[type="password"] { width:100%; padding:12px 14px; border-radius:10px; border:1px solid #e6eef6; font-size:14px; background:#f8fafc; }
+    .login-btn { width:100%; padding:12px; border-radius:10px; border:none; background:linear-gradient(135deg,var(--accent),#2b9bd6); color:white; font-weight:700; cursor:pointer; }
+
+    /* App container */
+    .app-container { display:none; height:100vh; flex-direction:column; }
+    .navbar { background:var(--card); border-bottom:1px solid #eef2f7; padding:12px 18px; display:flex; justify-content:space-between; align-items:center; box-shadow:0 6px 18px rgba(11,99,161,0.06); }
+    .nav-left { display:flex; gap:12px; align-items:center; }
+    .logo-circle { width:40px; height:40px; border-radius:10px; background:linear-gradient(135deg,var(--accent),#2b9bd6); color:white; display:flex; align-items:center; justify-content:center; font-weight:700; }
+    .nav-right { display:flex; gap:12px; align-items:center; }
+    .nav-link { background:transparent; border:none; padding:8px 12px; border-radius:8px; cursor:pointer; font-weight:600; color:var(--muted); }
+    .nav-link.active, .nav-link:hover { background:#f3f4f6; color:var(--accent); }
+
+    .main { display:flex; gap:18px; padding:18px; height: calc(100vh - 64px); }
+    .map-card { flex: 1.35; background:var(--card); border-radius:12px; padding:12px; box-shadow:0 10px 30px rgba(11,99,161,0.06); display:flex; flex-direction:column; }
+    .panel { flex:1; display:flex; flex-direction:column; gap:12px; }
+    .card { background:var(--card); border-radius:12px; padding:12px; box-shadow:0 10px 30px rgba(11,99,161,0.06); }
+
+    .map-header { display:flex; justify-content:space-between; align-items:center; padding:6px 6px 12px 6px; border-bottom:1px solid #eef2f7; }
+    #map { flex:1; min-height:360px; border-radius:8px; }
+
+    .param-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px; }
+    .param { padding:10px; border-radius:10px; background: linear-gradient(180deg, rgba(243,248,255,0.8), rgba(255,255,255,0.6)); border:1px solid #eef4fb; }
+    .param .label { color:var(--muted); font-size:13px; }
+    .param .value { font-weight:700; color:var(--accent); font-size:1.1rem; }
+
+    .signal-badge { height:12px; border-radius:8px; width:100%; margin-top:8px; background:#ddd; transition:all 0.3s ease; }
+
+    canvas { width:100% !important; height:220px !important; }
+
+    .download-section { display:flex; gap:12px; margin-top:12px; }
+    .download-btn { padding:10px 14px; border-radius:8px; border:1px solid #e5e7eb; background:white; cursor:pointer; font-weight:700; display:inline-flex; gap:8px; align-items:center; }
+    .download-btn.pdf { border-color:#ff6b6b; color:#ff6b6b; }
+    .download-btn.csv { border-color:#4ecdc4; color:#4ecdc4; }
+
+    .small { font-size:13px; color:var(--muted); }
+    .time { font-weight:700; color:#0f172a; }
+
+    @media (max-width: 920px) {
+      .main { flex-direction:column; height: auto; }
+      .map-card { order:1; }
+      .panel { order:2; }
+      #map { height:420px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- LOGIN PAGE -->
+  <div id="loginPage" class="login-page">
+    <div class="login-left">
+      <div class="content">
+        <h1>SMART BUOY</h1>
+        <p>Monitoring GPS Tracking & Network Quality — RockBLOCK Mk2</p>
+        <ul style="color:rgba(255,255,255,0.95); list-style: none; padding-left:0;">
+          <li>• Pelacakan real-time</li>
+          <li>• Simulasi pergerakan buoy</li>
+          <li>• Export laporan PDF & CSV</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="login-right">
+      <div class="login-card">
+        <h2>RockBLOCK Mk2</h2>
+        <p class="small">Masuk untuk melihat dashboard monitoring</p>
+        <form id="loginForm" style="margin-top:12px;">
+          <div class="form-group">
+            <label class="small">Username</label>
+            <input type="text" id="username" required placeholder="admin">
+          </div>
+          <div class="form-group">
+            <label class="small">Password</label>
+            <input type="password" id="password" required placeholder="12345">
+          </div>
+          <button class="login-btn" type="submit">Login</button>
+        </form>
+        <div style="margin-top:12px; font-size:13px; color:var(--muted);">
+          Demo credentials: <strong>admin / 12345</strong>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- APP -->
+  <div id="appContainer" class="app-container">
+    <nav class="navbar">
+      <div class="nav-left">
+        <div class="logo-circle">RB</div>
+        <div>
+          <div style="font-weight:700;">RockBLOCK Mk2</div>
+          <div style="font-size:12px; color:var(--muted);">Monitoring System</div>
+        </div>
+      </div>
+      <div class="nav-right">
+        <button class="nav-link active" data-page="dashboard">Dashboard</button>
+        <button class="nav-link" data-page="about">About</button>
+        <button class="nav-link" id="logoutBtn" style="background:#ef4444;color:white;">Logout</button>
+      </div>
+    </nav>
+
+    <div class="main">
+      <!-- MAP CARD -->
+      <section class="map-card card" style="display:flex; flex-direction:column;">
+        <div class="map-header">
+          <div>
+            <div style="font-weight:700;">Monitoring Buoy — RockBLOCK Mk2</div>
+            <div class="small">Simulasi pergerakan & jejak lintasan</div>
+          </div>
+          <div style="text-align:right;">
+            <div class="small">Status: <span id="connStatus" style="color:#059669;font-weight:700;">Connected</span></div>
+            <div class="small">Refresh: <span id="refreshInterval">3s</span></div>
+          </div>
+        </div>
+
+        <div id="map" aria-hidden="false"></div>
+        <div style="margin-top:10px; display:flex; gap:8px; align-items:center;">
+          <button id="centerBtn" class="download-btn" style="padding:8px 10px;">🔎 Center to Buoy</button>
+          <button id="pauseBtn" class="download-btn" style="padding:8px 10px;">⏸ Pause</button>
+          <button id="resumeBtn" class="download-btn" style="padding:8px 10px; display:none;">▶ Resume</button>
+        </div>
+      </section>
+
+      <!-- RIGHT PANEL -->
+      <aside class="panel">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <div style="font-weight:700; font-size:16px;">Parameter Jaringan</div>
+              <div class="small">RockBLOCK Mk2 (Simulasi)</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="small">Last Rx</div>
+              <div class="time" id="lastTx">—</div>
+            </div>
+          </div>
+
+          <div class="param-grid" style="margin-top:12px;">
+            <div class="param">
+              <div class="label">Signal Strength (RSSI)</div>
+              <div class="value" id="rssiText">— dBm</div>
+              <div class="signal-badge" id="signalBar"></div>
+              <div class="legend" style="display:flex;gap:8px;margin-top:8px;font-size:13px;color:var(--muted);">
+                <div style="display:flex;gap:6px;align-items:center;"><div style="width:12px;height:12px;border-radius:6px;background:var(--success)"></div>Good</div>
+                <div style="display:flex;gap:6px;align-items:center;"><div style="width:12px;height:12px;border-radius:6px;background:var(--warn)"></div>Moderate</div>
+                <div style="display:flex;gap:6px;align-items:center;"><div style="width:12px;height:12px;border-radius:6px;background:var(--danger)"></div>Poor</div>
+              </div>
+            </div>
+
+            <div class="param">
+              <div class="label">Network Quality</div>
+              <div class="value" id="netQuality">—</div>
+              <div class="small" id="extraInfo">Latency: — ms</div>
+            </div>
+
+            <div class="param">
+              <div class="label">Latitude</div>
+              <div class="value" id="latVal">—</div>
+              <div class="small">Precision: ± <span id="latPrec">—</span></div>
+            </div>
+
+            <div class="param">
+              <div class="label">Longitude</div>
+              <div class="value" id="lonVal">—</div>
+              <div class="small">Precision: ± <span id="lonPrec">—</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <div style="font-weight:700;">Grafik Kekuatan Sinyal</div>
+            <div class="small">Live (terakhir 15 titik)</div>
+          </div>
+          <div>
+            <canvas id="rssiChart"></canvas>
+          </div>
+
+          <div class="download-section">
+            <button id="downloadPdfBtn" class="download-btn pdf">📄 Download PDF</button>
+            <button id="downloadCsvBtn" class="download-btn csv">📊 Download CSV</button>
+          </div>
+        </div>
+
+        <div class="card" id="about" style="display:none;">
+          <h3>Tentang</h3>
+          <p style="color:var(--muted);">Aplikasi demo monitoring RockBLOCK Mk2 dengan simulasi pergerakan buoy, grafik RSSI, serta ekspor PDF/CSV. Untuk integrasi nyata, hubungkan fungsi fetchRockblock ke API sebenarnya.</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    // ===== GLOBAL STATE =====
+    let currentUser = null;
+    let pollInterval = null;
+    let map = null;
+    let buoyMarker = null;
+    let trackLine = null;
+    let trackCoords = [];
+    let monitoringData = [];
+    let paused = false;
+    const REFRESH_MS = 3000; // 3 detik
+
+    // ===== AUTH / NAV =====
+    document.getElementById('loginForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const user = document.getElementById('username').value.trim();
+      const pass = document.getElementById('password').value.trim();
+      // simple demo auth
+      if (user === 'admin' && pass === '12345') {
+        currentUser = { username: user, loggedInAt: new Date().toLocaleString() };
+        document.getElementById('loginPage').style.display = 'none';
+        document.getElementById('appContainer').style.display = 'flex';
+        initDashboard();
+      } else {
+        alert('Username atau password salah — gunakan demo: admin / 12345');
+      }
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      if (confirm('Anda yakin ingin logout?')) {
+        if (pollInterval) clearInterval(pollInterval);
+        currentUser = null;
+        document.getElementById('appContainer').style.display = 'none';
+        document.getElementById('loginPage').style.display = 'flex';
+        // reset UI
+        monitoringData = [];
+        trackCoords = [];
+        if (map) { map.remove(); map = null; }
+        document.getElementById('username').value = '';
+        document.getElementById('password').value = '';
+      }
+    });
+
+    document.querySelectorAll('.nav-link').forEach(l => l.addEventListener('click', (e) => {
+      document.querySelectorAll('.nav-link').forEach(x => x.classList.remove('active'));
+      e.target.classList.add('active');
+      // simple nav for demo - two pages
+      const page = e.target.dataset.page;
+      if (page === 'dashboard') {
+        document.getElementById('about').style.display = 'none';
+      } else {
+        document.getElementById('about').style.display = 'block';
+      }
+    }));
+
+    // ===== INIT DASHBOARD =====
+    function initDashboard() {
+      // init map
+      map = L.map('map', { zoomControl: true }).setView([-5.433, 105.266], 6);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map);
+
+      // custom buoy icon
+      const buoyIcon = L.divIcon({
+        html: `<div style="background:linear-gradient(180deg,#ff7a59,#ff3d00); width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center; color:white; font-weight:700;">B</div>`,
+        className: ''
+      });
+
+      // initial position
+      const startLat = -5.433;
+      const startLon = 105.266;
+      buoyMarker = L.marker([startLat, startLon], { icon: buoyIcon }).addTo(map);
+      buoyMarker.bindPopup(`<strong>Buoy #01</strong><br>Memuat...`);
+
+      // attach click safely
+      if (buoyMarker && typeof buoyMarker.on === 'function') {
+        buoyMarker.on('click', () => {
+          const pos = buoyMarker.getLatLng();
+          if (map) map.panTo(pos, { animate: true, duration: 0.5 });
+        });
+      }
+
+      // track line
+      trackCoords = [[startLat, startLon]];
+      trackLine = L.polyline(trackCoords, { color: '#1e90ff', weight: 3, opacity: 0.85 }).addTo(map);
+
+      // chart
+      initChart();
+
+      // start polling (simulated)
+      document.getElementById('refreshInterval').textContent = (REFRESH_MS/1000) + 's';
+      pollLoop(); // immediate
+      pollInterval = setInterval(pollLoop, REFRESH_MS);
+
+      // buttons
+      document.getElementById('centerBtn').addEventListener('click', () => {
+        if (buoyMarker && map) map.panTo(buoyMarker.getLatLng(), { animate: true, duration: 0.6 });
+      });
+      document.getElementById('pauseBtn').addEventListener('click', () => {
+        paused = true;
+        document.getElementById('pauseBtn').style.display = 'none';
+        document.getElementById('resumeBtn').style.display = 'inline-flex';
+      });
+      document.getElementById('resumeBtn').addEventListener('click', () => {
+        paused = false;
+        document.getElementById('resumeBtn').style.display = 'none';
+        document.getElementById('pauseBtn').style.display = 'inline-flex';
+      });
+    }
+
+    // ===== Chart Setup =====
+    let rssiChart = null;
+    function initChart() {
+      const ctx = document.getElementById('rssiChart').getContext('2d');
+      rssiChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [{
+            label: 'RSSI (dBm)',
+            data: [],
+            borderColor: '#0b63a1',
+            backgroundColor: 'rgba(11,99,161,0.12)',
+            fill: true,
+            tension: 0.25,
+            pointRadius: 3,
+            pointBackgroundColor: '#0b63a1'
+          }]
+        },
+        options: {
+          animation: { duration: 300 },
+          scales: {
+            y: {
+              suggestedMin: -110,
+              suggestedMax: -40,
+              title: { display: true, text: 'dBm' }
+            },
+            x: {
+              ticks: { autoSkip: true, maxTicksLimit: 8 }
+            }
+          },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    // ===== Simulated Data Fetch =====
+    async function fetchRockblockSimulated() {
+      // simulate drift movement and RSSI jitter
+      const last = trackCoords.length ? trackCoords[trackCoords.length - 1] : [-5.433, 105.266];
+      const jitterLat = (Math.random() - 0.5) * 0.01; // small drift
+      const jitterLon = (Math.random() - 0.5) * 0.01;
+      const lat = last[0] + jitterLat + (Math.random() - 0.5) * 0.002;
+      const lon = last[1] + jitterLon + (Math.random() - 0.5) * 0.002;
+      const rssi = -55 - Math.floor(Math.random() * 40); // -55 .. -95 approx
+      const latency = Math.floor(Math.random() * 400) + 50;
+      const now = new Date().toLocaleString();
+
+      // return object shaped similarly to a real API
+      return {
+        timestamp: now,
+        rssi: rssi,
+        gps: { lat, lon },
+        latency_ms: latency
+      };
+    }
+
+    // ===== Update UI from data =====
+    function setSignalUI(rssi, timestamp, lat, lon, precision = '≈5m', latency = '—') {
+      document.getElementById('rssiText').textContent = `${rssi} dBm`;
+      document.getElementById('lastTx').textContent = timestamp;
+      document.getElementById('latVal').textContent = lat.toFixed(6);
+      document.getElementById('lonVal').textContent = lon.toFixed(6);
+      document.getElementById('latPrec').textContent = precision;
+      document.getElementById('lonPrec').textContent = precision;
+      document.getElementById('extraInfo').textContent = `Latency: ${latency} ms`;
+
+      // signal bar normalized between -120 .. -50
+      const normalized = Math.max(0, Math.min(1, (rssi - (-120)) / (-50 - (-120))));
+      const width = Math.round(6 + normalized * 94);
+      const bar = document.getElementById('signalBar');
+      bar.style.width = width + '%';
+
+      if (rssi > -70) {
+        bar.style.background = 'linear-gradient(90deg, var(--success), #6ee7b7)';
+        document.getElementById('netQuality').textContent = 'Sangat Baik';
+      } else if (rssi > -85) {
+        bar.style.background = 'linear-gradient(90deg, var(--warn), #ffd28a)';
+        document.getElementById('netQuality').textContent = 'Sedang';
+      } else {
+        bar.style.background = 'linear-gradient(90deg, var(--danger), #ff8a8a)';
+        document.getElementById('netQuality').textContent = 'Lemah';
+      }
+
+      // update chart
+      const timeLabel = new Date().toLocaleTimeString();
+      rssiChart.data.labels.push(timeLabel);
+      rssiChart.data.datasets[0].data.push(rssi);
+      if (rssiChart.data.labels.length > 15) {
+        rssiChart.data.labels.shift();
+        rssiChart.data.datasets[0].data.shift();
+      }
+      rssiChart.update();
+
+      // store monitoring data
+      monitoringData.push({
+        timestamp: timestamp,
+        rssi: rssi,
+        latitude: lat,
+        longitude: lon,
+        networkQuality: document.getElementById('netQuality').textContent,
+        latency: latency,
+        precision: precision
+      });
+      if (monitoringData.length > 500) monitoringData.shift();
+    }
+
+    // ===== Poll loop (simulated) =====
+    async function pollLoop() {
+      if (paused) return;
+      try {
+        const d = await fetchRockblockSimulated();
+        const ts = d.timestamp || new Date().toLocaleString();
+        const rssi = Number(d.rssi);
+        const lat = Number(d.gps.lat);
+        const lon = Number(d.gps.lon);
+        const latency = d.latency_ms ?? '—';
+
+        setSignalUI(rssi, ts, lat, lon, '≈5m', latency);
+
+        // update marker & path with smooth animation
+        const pos = [lat, lon];
+        trackCoords.push(pos);
+        if (trackCoords.length > 200) trackCoords.shift();
+
+        // update polyline
+        trackLine.setLatLngs(trackCoords);
+
+        // move marker with small animation: using setLatLng (Leaflet animates markerless, we do pan)
+        buoyMarker.setLatLng(pos);
+        buoyMarker.setPopupContent(`<strong>Buoy #01</strong><br>Lat: ${lat.toFixed(6)}<br>Lon: ${lon.toFixed(6)}<br>RSSI: ${rssi} dBm`);
+
+        // pan map slowly following buoy (optional: keep within bounds)
+        if (map) map.panTo(pos, { animate: true, duration: 0.8 });
+
+        document.getElementById('connStatus').textContent = 'Connected';
+        document.getElementById('connStatus').style.color = '#059669';
+      } catch (err) {
+        console.error('Polling error', err);
+        document.getElementById('connStatus').textContent = 'Disconnected';
+        document.getElementById('connStatus').style.color = '#ef4444';
+      }
+    }
+
+    // ===== Download PDF & CSV =====
+    function downloadPDF() {
+      const element = document.createElement('div');
+      element.style.padding = '20px';
+      element.style.fontFamily = 'Arial, sans-serif';
+      element.innerHTML = `
+        <h1 style="text-align:center;color:#0b63a1;">RockBLOCK Mk2 - Monitoring Report</h1>
+        <p><strong>Generated:</strong> ${new Date().toLocaleString()}</p>
+        <p><strong>Total Records:</strong> ${monitoringData.length}</p>
+        <h3>Current Status</h3>
+        <p><strong>RSSI:</strong> ${document.getElementById('rssiText').textContent}</p>
+        <p><strong>Network Quality:</strong> ${document.getElementById('netQuality').textContent}</p>
+        <p><strong>Latitude:</strong> ${document.getElementById('latVal').textContent}</p>
+        <p><strong>Longitude:</strong> ${document.getElementById('lonVal').textContent}</p>
+        <p><strong>Last Update:</strong> ${document.getElementById('lastTx').textContent}</p>
+        <h3>Last 20 Records</h3>
+        <table style="width:100%;border-collapse:collapse;font-size:11px;">
+          <thead>
+            <tr style="background:#e8f4f8;">
+              <th style="border:1px solid #ccc;padding:6px;text-align:left">Timestamp</th>
+              <th style="border:1px solid #ccc;padding:6px;text-align:left">RSSI</th>
+              <th style="border:1px solid #ccc;padding:6px;text-align:left">Latitude</th>
+              <th style="border:1px solid #ccc;padding:6px;text-align:left">Longitude</th>
+              <th style="border:1px solid #ccc;padding:6px;text-align:left">Quality</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${monitoringData.slice(-20).map(d => `
+              <tr>
+                <td style="border:1px solid #ccc;padding:6px;">${d.timestamp}</td>
+                <td style="border:1px solid #ccc;padding:6px;">${d.rssi}</td>
+                <td style="border:1px solid #ccc;padding:6px;">${d.latitude.toFixed(6)}</td>
+                <td style="border:1px solid #ccc;padding:6px;">${d.longitude.toFixed(6)}</td>
+                <td style="border:1px solid #ccc;padding:6px;">${d.networkQuality}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+        <div style="margin-top:20px;font-size:10px;color:#666;text-align:center;">Generated by RockBLOCK Monitoring System</div>
+      `;
+
+      const opt = {
+        margin: 10,
+        filename: `RockBLOCK-Report-${new Date().toISOString().slice(0,10)}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2 },
+        jsPDF: { orientation: 'portrait', unit: 'mm', format: 'a4' }
+      };
+      html2pdf().set(opt).from(element).save();
+    }
+
+    function downloadCSV() {
+      if (!monitoringData.length) {
+        alert('Tidak ada data untuk diekspor.');
+        return;
+      }
+      const headers = ['Timestamp','RSSI (dBm)','Latitude','Longitude','Network Quality','Latency (ms)','Precision'];
+      const rows = monitoringData.map(d => [
+        d.timestamp,
+        d.rssi,
+        d.latitude,
+        d.longitude,
+        d.networkQuality,
+        d.latency,
+        d.precision
+      ]);
+      const csv = [headers.join(','), ...rows.map(r => r.map(cell => `"${cell}"`).join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `RockBLOCK-Data-${new Date().toISOString().slice(0,10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    document.getElementById('downloadPdfBtn').addEventListener('click', downloadPDF);
+    document.getElementById('downloadCsvBtn').addEventListener('click', downloadCSV);
+
+    // ===== Start/Stop cleanup when window closed =====
+    window.addEventListener('beforeunload', () => {
+      if (pollInterval) clearInterval(pollInterval);
+    });
+  </script>
+</body>
+</html>
